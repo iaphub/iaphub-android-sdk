@@ -1119,7 +1119,7 @@ internal class User {
       }
       // Use cache data if it comes from the same user id
       if (jsonMap != null && (jsonMap["id"] as? String == this.id) && (jsonMap["cacheVersion"] == Config.cacheVersion)) {
-        this.fetchDate = Util.dateFromIsoString(jsonMap["fetchDate"]) { err ->
+        this.fetchDate = Util.dateFromIsoString(jsonMap["fetchDate"], allowNull = true) { err ->
           IaphubError(
             IaphubErrorCode.unexpected,
             IaphubUnexpectedErrorCode.get_cache_data_item_parsing_failed,
