@@ -11,32 +11,39 @@ import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.lang.Exception
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeUnit
+import java.util.Date
 
-internal class NetworkResponse(
+class NetworkResponse(
     var data: Map<String, Any>? = null,
-    var httpResponse: Response? = null
+    internal var httpResponse: Response? = null
 ) {
+    val statusCode: Int?
+      get() = httpResponse?.code
+
+    val url: String?
+      get() = httpResponse?.request?.url?.toString()
+
     fun getHeader(name: String): String? {
       return httpResponse?.header(name)
     }
 
     fun hasSuccessStatusCode(): Boolean {
-      return (httpResponse?.code ?: 0) == 200
+      return (statusCode ?: 0) == 200
     }
 
     fun hasNotModifiedStatusCode(): Boolean {
-      return (httpResponse?.code ?: 0) == 304
+      return (statusCode ?: 0) == 304
     }
 
     fun hasTooManyRequestsStatusCode(): Boolean {
-      return (httpResponse?.code ?: 0) == 429
+      return (statusCode ?: 0) == 429
     }
 
     fun hasServerErrorStatusCode(): Boolean {
-      val statusCode = httpResponse?.code ?: 0
+      val code = statusCode ?: 0
 
-      return statusCode >= 500 && statusCode < 600
+      return code >= 500 && code < 600
     }
 
 }
@@ -193,6 +200,9 @@ internal class Network {
             infos["statusCode"] = "${response.code}"
             // Create network response
             val networkResponse = NetworkResponse(httpResponse = response)
+            // Track API request for testing
+            Iaphub.testing.lastApiRequest = networkResponse
+            Iaphub.testing.lastApiRequestDate = Date()
             // Return response on not modified status code
             if (networkResponse.hasNotModifiedStatusCode()) {
               return completion(null, networkResponse)

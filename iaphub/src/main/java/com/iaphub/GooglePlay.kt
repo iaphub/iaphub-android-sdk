@@ -100,11 +100,11 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
     }
     // Save buy request
     this.buyRequest = BuyRequest(product.sku, options, completion)
-    // Handle mock
+    // Handle testing
     if (this.sdk.testing.storeLibraryMock == true) {
       val self = this
       Timer().schedule(timerTask {
-        self.purchaseQueue?.add(self.createFakePurchase(product.sku))
+        self.sdk.testing.addTestPurchaseToQueue(product.sku)
       }, 200)
       return
     }
@@ -197,6 +197,13 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
       // Mark refreshing as done
       this.isRefreshing = false
     }
+  }
+
+  /**
+   * Add purchase to queue
+   */
+  internal fun addPurchaseToQueue(purchase: Purchase) {
+    this.purchaseQueue?.add(purchase)
   }
 
   /**
@@ -644,18 +651,6 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
   }
 
   /**
-   * Create fake purchase for testing
-   */
-  private fun createFakePurchase(sku: String): Purchase {
-    var purchaseToken = UUID.randomUUID().toString()
-
-    return Purchase(
-      "{\"purchaseState\": 1, \"acknowledged\": false, \"purchaseToken\": \"${purchaseToken}\", \"productIds\": [\"${sku}\"]}",
-      "fakesignature"
-    )
-  }
-
-  /**
    * Process purchase
    */
   private fun processPurchase(purchase: Purchase, date: Date, completion: () -> Unit) {
@@ -861,11 +856,13 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
    * Get purchases
    */
   private fun getPurchases(completion: (IaphubError?, List<Purchase>) -> Unit) {
-    // Handle testing
-    if (this.sdk.testing.storeLibraryMock == true) {
-      val self = this
+    // Check for mock
+    val mock = this.sdk.testing.storeLibraryMethodMocks["getPurchases"]
+    if (mock != null && this.sdk.testing.storeLibraryMock == true) {
+      @Suppress("UNCHECKED_CAST")
+      val result = mock(null) as? List<Purchase> ?: listOf()
       Timer().schedule(timerTask {
-        completion(null, listOf(self.createFakePurchase("test")))
+        completion(null, result)
       }, 200)
       return
     }

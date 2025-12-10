@@ -30,6 +30,12 @@ android {
     kotlinOptions {
         jvmTarget = '1.8'
     }
+    testOptions {
+        unitTests.all {
+            maxParallelForks = 1
+        }
+        animationsDisabled = true
+    }
 }
 
 dependencies {
@@ -47,4 +53,5 @@ dependencies {
     androidTestImplementation 'androidx.test:rules:1.6.0-alpha02'
     androidTestImplementation 'androidx.test:core-ktx:1.6.0-alpha04'
     androidTestImplementation 'net.jodah:concurrentunit:0.4.6'
+    androidTestImplementation 'org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3'
 }

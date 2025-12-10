@@ -1,6 +1,7 @@
 package com.iaphub
 
 import androidx.annotation.VisibleForTesting
+import java.util.Date
 
 @VisibleForTesting(otherwise = VisibleForTesting.PACKAGE_PRIVATE)
 class SDKTesting(private val sdk: SDK) {
@@ -12,10 +13,16 @@ class SDKTesting(private val sdk: SDK) {
   var storeReady: Boolean? = null
   // Disable/enable the store ready timeout (default 10s)
   var storeReadyTimeout: Long? = null
+  // Store library method mocks
+  var storeLibraryMethodMocks: MutableMap<String, (Any?) -> Any?> = mutableMapOf()
   // Mocked product details
   var mockedProductDetails: List<ProductDetails>? = null
   // Disable/enable logs
   var logs: Boolean? = null
+  // Last API request
+  var lastApiRequest: NetworkResponse? = null
+  // Last API request date
+  var lastApiRequestDate: Date? = null
 
   /**
    * Notify store ready
@@ -29,6 +36,43 @@ class SDKTesting(private val sdk: SDK) {
    */
   fun mockNetworkRequest(mock: ((String, String, Map<String, Any>) -> Map<String, Any>?)?) {
     this.sdk.user?.api?.network?.mockRequest(mock)
+  }
+
+  /**
+   * Mock store library method
+   */
+  fun mockStoreLibraryMethod(methodName: String, mock: ((Any?) -> Any?)?) {
+    if (mock == null) {
+      this.storeLibraryMethodMocks.remove(methodName)
+    } else {
+      this.storeLibraryMethodMocks[methodName] = mock
+    }
+  }
+
+  /**
+   * Create test purchase object (for testing)
+   */
+  internal fun createTestPurchaseObject(sku: String, purchaseToken: String? = null): com.android.billingclient.api.Purchase {
+    val token = purchaseToken ?: "fake_purchase_token_${System.currentTimeMillis()}"
+    return com.android.billingclient.api.Purchase(
+      "{\"purchaseState\": 1, \"acknowledged\": false, \"purchaseToken\": \"${token}\", \"productIds\": [\"${sku}\"]}",
+      "fakesignature"
+    )
+  }
+
+  /**
+   * Create test purchase list for mocking (for testing)
+   */
+  fun createTestPurchaseList(skus: List<Pair<String, String?>>): List<com.android.billingclient.api.Purchase> {
+    return skus.map { (sku, token) -> createTestPurchaseObject(sku, token) }
+  }
+
+  /**
+   * Add test purchase to queue (for testing)
+   */
+  fun addTestPurchaseToQueue(sku: String) {
+    val purchase = createTestPurchaseObject(sku)
+    (this.sdk.store as? GooglePlay)?.addPurchaseToQueue(purchase)
   }
 
   /**
@@ -58,6 +102,13 @@ class SDKTesting(private val sdk: SDK) {
    */
   fun getAppId(): String? {
     return this.sdk.appId
+  }
+
+  /**
+   * Get product for sale by SKU (for testing)
+   */
+  fun getProductForSale(sku: String): Product? {
+    return this.sdk.user?.productsForSale?.firstOrNull { it.sku == sku }
   }
 
 }
