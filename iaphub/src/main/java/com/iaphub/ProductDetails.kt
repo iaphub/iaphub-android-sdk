@@ -19,6 +19,10 @@ open class ProductDetails: Parsable {
   // Subscription intro phases
   var subscriptionIntroPhases: List<SubscriptionIntroPhase>? = null
 
+  // Returns if the price should be updated from the store
+  open val shouldUpdatePriceFromStore: Boolean
+    get() = true
+
   constructor(data: Map<String, Any?>, allowEmptySku: Boolean = false): super(data) {
     this.sku = if (allowEmptySku) data["sku"] as? String ?: "" else data["sku"] as String
     this.localizedTitle = data["localizedTitle"] as? String
@@ -47,19 +51,20 @@ open class ProductDetails: Parsable {
 
   open fun setDetails(details: ProductDetails) {
     // Update properties if not already defined by the parent object (with data coming from the API)
+    // Or if we should force update from the store (e.g. Products for Sale)
     if (this.localizedTitle == null) {
       this.localizedTitle = details.localizedTitle
     }
     if (this.localizedDescription == null) {
       this.localizedDescription = details.localizedDescription
     }
-    if (this.price == null) {
+    if (this.price == null || this.shouldUpdatePriceFromStore) {
       this.price = details.price
     }
-    if (this.currency == null) {
+    if (this.currency == null || this.shouldUpdatePriceFromStore) {
       this.currency = details.currency
     }
-    if (this.localizedPrice == null) {
+    if (this.localizedPrice == null || this.shouldUpdatePriceFromStore) {
       this.localizedPrice = details.localizedPrice
     }
     if (this.subscriptionDuration == null) {
