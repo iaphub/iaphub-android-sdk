@@ -1018,15 +1018,17 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
             .build()
         }
       val params = QueryProductDetailsParams.newBuilder().setProductList(productsList)
-      billing.queryProductDetailsAsync(params.build()) { billingResult, productsDetailsList ->
+      billing.queryProductDetailsAsync(params.build()) { billingResult, queryProductDetailsResult ->
         // Check response code
         if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
           // Otherwise return an error
           return@queryProductDetailsAsync completion(this.getErrorFromBillingResult(billingResult, "queryProductDetailsAsync"), getProductQueriesFromCache(skus))
         }
+        // Get product details list from result
+        val productsDetailsList = queryProductDetailsResult.productDetailsList
         // Create product queries list
         val productQueries = skus.map { sku ->
-          val productDetails = productsDetailsList?.find { item -> item.productId == sku.substringBefore(":") }
+          val productDetails = productsDetailsList.find { item -> item.productId == sku.substringBefore(":") }
 
           if (productDetails != null) {
             val productQuery = ProductQuery(sku, productDetails)
