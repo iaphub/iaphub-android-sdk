@@ -13,6 +13,8 @@ class SDKTesting(private val sdk: SDK) {
   var storeReady: Boolean? = null
   // Disable/enable the store ready timeout (default 10s)
   var storeReadyTimeout: Long? = null
+  // Disable/enable the product details query timeout (default 20s)
+  var productDetailsQueryTimeout: Long? = null
   // Store library method mocks
   var storeLibraryMethodMocks: MutableMap<String, (Any?) -> Any?> = mutableMapOf()
   // Mocked product details

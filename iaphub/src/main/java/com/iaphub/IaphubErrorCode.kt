@@ -65,6 +65,7 @@ internal enum class IaphubNetworkErrorCode(override val message: String): Iaphub
   url_invalid("url invalid"),
   request_failed("request failed"),
   billing_request_failed("a request by the google play billing failed"),
+  billing_request_timeout("a request by the google play billing timed out"),
   response_empty("response empty"),
   response_parsing_failed("response parsing failed"),
   status_code_error("status code error"),

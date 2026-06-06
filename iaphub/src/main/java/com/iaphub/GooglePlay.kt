@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.ContextCompat.startActivity
 import com.android.billingclient.api.*
+import com.android.billingclient.api.ProductDetails as BillingProductDetails
 import java.lang.Exception
 import java.util.*
 import kotlin.concurrent.timerTask
@@ -994,6 +995,132 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
   }
 
   /**
+   * Build query product details params
+   */
+  private fun buildProductDetailsParams(skus: List<String>, type: String): QueryProductDetailsParams {
+    val productsList = skus
+      .map { sku -> sku.substringBefore(":") }
+      .distinct()
+      .map { sku ->
+        QueryProductDetailsParams.Product.newBuilder()
+          .setProductId(sku)
+          .setProductType(type)
+          .build()
+      }
+
+    return QueryProductDetailsParams.newBuilder().setProductList(productsList).build()
+  }
+
+  /**
+   * Get list of product queries from product details
+   */
+  private fun getProductQueriesFromProductDetails(skus: List<String>, productsDetailsList: List<BillingProductDetails>): List<ProductQuery> {
+    return skus.map { sku ->
+      val productDetails = productsDetailsList.find { item -> item.productId == sku.substringBefore(":") }
+
+      if (productDetails != null) {
+        val productQuery = ProductQuery(sku, productDetails)
+
+        this.cachedProductQueries.put(sku, productQuery)
+        return@map productQuery
+      }
+      this.cachedProductQueries.remove(sku)
+      return@map null
+    }.filterNotNull()
+  }
+
+  /**
+   * Query product details with a timeout.
+   * Some devices may never receive the queryProductDetailsAsync callback, so this
+   * guarantees the SDK returns an error instead of leaving getProducts hanging.
+   */
+  private fun queryProductDetailsWithTimeout(
+    billing: BillingClient,
+    params: QueryProductDetailsParams,
+    skus: List<String>,
+    type: String,
+    completion: (IaphubError?, QueryProductDetailsResult?) -> Unit
+  ) {
+    val timeout = this.sdk.testing.productDetailsQueryTimeout ?: 20000L
+    val lock = Any()
+    var completed = false
+    var timer: Timer? = Timer()
+    val startCompletion = {
+      var shouldStartCompletion = false
+
+      synchronized(lock) {
+        if (!completed) {
+          completed = true
+          shouldStartCompletion = true
+          timer?.cancel()
+          timer = null
+        }
+      }
+      shouldStartCompletion
+    }
+
+    timer?.schedule(timerTask {
+      if (startCompletion()) {
+        completion(
+          IaphubError(
+            IaphubErrorCode.network_error,
+            IaphubNetworkErrorCode.billing_request_timeout,
+            params=mapOf(
+              "method" to "queryProductDetailsAsync",
+              "productType" to type,
+              "timeout" to timeout,
+              "skus" to skus
+            ),
+            fingerprint="queryProductDetailsAsync"
+          ),
+          null
+        )
+      }
+    }, timeout)
+
+    try {
+      billing.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
+        if (!startCompletion()) {
+          return@queryProductDetailsAsync
+        }
+        var completeErr: IaphubError? = null
+        var result: QueryProductDetailsResult? = null
+
+        try {
+          if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
+            completeErr = this.getErrorFromBillingResult(billingResult, "queryProductDetailsAsync")
+          }
+          else {
+            result = queryProductDetailsResult
+          }
+        }
+        catch (err: Exception) {
+          completeErr = IaphubError(
+            IaphubErrorCode.unexpected,
+            IaphubUnexpectedErrorCode.billing_error,
+            err.message ?: "$err",
+            fingerprint="queryProductDetailsAsync"
+          )
+        }
+        completion(completeErr, result)
+      }
+    }
+    catch (err: Exception) {
+      if (startCompletion()) {
+        completion(
+          IaphubError(
+            IaphubErrorCode.unexpected,
+            IaphubUnexpectedErrorCode.billing_error,
+            err.message ?: "$err",
+            fingerprint="queryProductDetailsAsync"
+          ),
+          null
+        )
+      }
+    }
+  }
+
+  /**
    * Get list of product queries
    */
   private fun getProductQueries(skus: List<String>, type: String, completion: (IaphubError?, List<ProductQuery>?) -> Unit) {
@@ -1008,39 +1135,31 @@ internal class GooglePlay: Store, PurchasesUpdatedListener, BillingClientStateLi
         return@whenBillingReady completion(err, getProductQueriesFromCache(skus))
       }
       // Build request
-      val productsList = skus
-        .map { sku -> sku.substringBefore(":") }
-        .distinct()
-        .map { sku ->
-          QueryProductDetailsParams.Product.newBuilder()
-            .setProductId(sku)
-            .setProductType(type)
-            .build()
-        }
-      val params = QueryProductDetailsParams.newBuilder().setProductList(productsList)
-      billing.queryProductDetailsAsync(params.build()) { billingResult, queryProductDetailsResult ->
-        // Check response code
-        if (billingResult.responseCode != BillingClient.BillingResponseCode.OK) {
-          // Otherwise return an error
-          return@queryProductDetailsAsync completion(this.getErrorFromBillingResult(billingResult, "queryProductDetailsAsync"), getProductQueriesFromCache(skus))
-        }
-        // Get product details list from result
-        val productsDetailsList = queryProductDetailsResult.productDetailsList
-        // Create product queries list
-        val productQueries = skus.map { sku ->
-          val productDetails = productsDetailsList.find { item -> item.productId == sku.substringBefore(":") }
+      val params = buildProductDetailsParams(skus, type)
 
-          if (productDetails != null) {
-            val productQuery = ProductQuery(sku, productDetails)
+      this.queryProductDetailsWithTimeout(billing, params, skus, type) { queryErr, queryProductDetailsResult ->
+        var completeErr = queryErr
+        var productQueries: List<ProductQuery>?
 
-            this.cachedProductQueries.put(sku, productQuery)
-            return@map productQuery
+        if (completeErr != null || queryProductDetailsResult == null) {
+          productQueries = getProductQueriesFromCache(skus)
+        }
+        else {
+          try {
+            productQueries = getProductQueriesFromProductDetails(skus, queryProductDetailsResult.productDetailsList)
           }
-          this.cachedProductQueries.remove(sku)
-          return@map null
-        }.filterNotNull()
+          catch (err: Exception) {
+            completeErr = IaphubError(
+              IaphubErrorCode.unexpected,
+              IaphubUnexpectedErrorCode.billing_error,
+              err.message ?: "$err",
+              fingerprint="queryProductDetailsAsync"
+            )
+            productQueries = getProductQueriesFromCache(skus)
+          }
+        }
         // Return list
-        completion(null, productQueries)
+        completion(completeErr, productQueries)
       }
     }
   }
